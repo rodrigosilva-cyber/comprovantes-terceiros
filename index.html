@@ -20,7 +20,7 @@ const FIREBASE_CONFIG = apiKey: "AIzaSyAtlIiYDS_TjJojQ1Z5ipK0J63rPPWfXnw",
   storageBucket: "baixa-comprovantes.firebasestorage.app",
   messagingSenderId: "624719041202",
   appId: "1:624719041202:web:babf3919eafecc67076fab",
-  measurementId: "G-TW650CNSDQ"
+  measurementId: "G-TW650CNSDQ";
 // 2) Número de WhatsApp da PortoEX que recebe as fotos (com 55 + DDD, só números).
 const WHATSAPP_PORTOEX = "5547988577203";
 // 3) Acesso da operação (usuário criado no Firebase → Authentication). Não precisa ser e-mail real.
@@ -424,9 +424,13 @@ function medir(im){
   return r;
 }
 function comprimir(im){
-  const c=canvasDe(im,1600); let q=.8, d=c.toDataURL('image/jpeg',q);
-  while (d.length>850000 && q>.45){ q-=.1; d=c.toDataURL('image/jpeg',q); }
-  return d;
+  let lado=1600, d='';
+  while (true){
+    const c=canvasDe(im,lado); let q=.8; d=c.toDataURL('image/jpeg',q);
+    while (d.length>850000 && q>.5){ q-=.1; d=c.toDataURL('image/jpeg',q); }
+    if (d.length<=850000 || lado<=900) return d;
+    lado=Math.round(lado*.85);   // ainda grande: diminui a imagem e tenta de novo
+  }
 }
 
 /* ============ SCANNER: acha o papel, endireita e deixa com cara de digitalizado ============ */
@@ -626,7 +630,7 @@ $('#btnEnviar').onclick = async () => {
   btn.disabled=true; btn.innerHTML='<span class="spin"></span> Enviando…'; bar.classList.remove('hidden');
   const nome=$('#mNome').value.trim(), placa=$('#mPlaca').value.trim().toUpperCase().replace(/[^A-Z0-9]/g,''), data=$('#mData').value;
   lsSet('pxc_motorista',{nome,placa});
-  const id = ultima?.pendente || uid();
+  const id = uid();
   try{
     for (let i=0;i<fotos.length;i++){
       $('#pend').textContent=`Enviando página ${i+1} de ${fotos.length}…`; fill.style.width=`${Math.round(i/fotos.length*100)}%`;
@@ -641,9 +645,16 @@ $('#btnEnviar').onclick = async () => {
     $('#resume').innerHTML = `<b>Nome:</b> ${esc(nome)}<br><b>Placa:</b> ${esc(placa)}<br><b>Data:</b> ${fmtData(data)}<br><b>Páginas:</b> ${fotos.length}`;
     $('#formWrap').classList.add('hidden'); $('#footer').classList.add('hidden'); $('#doneWrap').classList.remove('hidden'); window.scrollTo(0,0);
   }catch(e){
-    console.error(e); ultima={pendente:id};
-    toast('Falhou o envio (internet?). Toque em "Salvar e enviar" de novo — nada se perde.', 5000);
-    $('#pend').textContent='Envio não concluído. Tente de novo.';
+    console.error(e); ultima=null;
+    const cod=(e && (e.code||e.name)) || '', msg=String((e && e.message) || e);
+    let motivo='Sem internet ou conexão instável. Toque em "Salvar e enviar" de novo.';
+    if (/permission/i.test(cod+msg)) motivo='O banco recusou (permissão). Confira as REGRAS do Firestore (passo 3).';
+    else if (/not.?found|does not exist|NOT_FOUND/i.test(cod+msg)) motivo='Banco não encontrado. O Firestore precisa ter o ID "(default)" (passo 2).';
+    else if (/invalid-argument|exceeds|too large|longer than/i.test(cod+msg)) motivo='Página grande demais para o banco. Remova e digitalize de novo.';
+    else if (/resource-exhausted|quota/i.test(cod+msg)) motivo='Limite do plano grátis do Firebase atingido por hoje.';
+    else if (/failed-precondition/i.test(cod+msg)) motivo='O banco ainda não está pronto. Confira se o Firestore foi criado (passo 2).';
+    toast(motivo, 9000);
+    $('#pend').innerHTML=`Envio não concluído: ${esc(motivo)}<br><small style="opacity:.7">detalhe: ${esc(cod)} ${esc(msg.slice(0,140))}</small>`;
   }
   btn.disabled=false; btn.textContent='Salvar e enviar'; bar.classList.add('hidden'); fill.style.width='0';
 };
