@@ -14,15 +14,16 @@
    CONFIGURAÇÃO — veja o README para o passo a passo.
    ===================================================================== */
 // 1) Cole aqui o firebaseConfig do seu projeto. Enquanto ficar null, roda em MODO DEMONSTRAÇÃO.
-const FIREBASE_CONFIG = apiKey: "AIzaSyAtlIiYDS_TjJojQ1Z5ipK0J63rPPWfXnw",
+const FIREBASE_CONFIG = {
+  apiKey: "AIzaSyAtlIiYDS_TjJojQ1Z5ipK0J63rPPWfXnw",
   authDomain: "baixa-comprovantes.firebaseapp.com",
   projectId: "baixa-comprovantes",
   storageBucket: "baixa-comprovantes.firebasestorage.app",
   messagingSenderId: "624719041202",
-  appId: "1:624719041202:web:babf3919eafecc67076fab",
-  measurementId: "G-TW650CNSDQ";
+  appId: "1:624719041202:web:babf3919eafecc67076fab"
+};
 // 2) Número de WhatsApp da PortoEX que recebe as fotos (com 55 + DDD, só números).
-const WHATSAPP_PORTOEX = "5547988577203";
+const WHATSAPP_PORTOEX = "554788577203";
 // 3) Acesso da operação (usuário criado no Firebase → Authentication). Não precisa ser e-mail real.
 //    Os motoristas NÃO usam senha: o link deles só envia, não mostra nada do que já foi enviado.
 const ACESSO_OPERACAO = "operacao@portoex.app";
@@ -297,10 +298,18 @@ const loadScript = src => new Promise((ok,err)=>{ const s=document.createElement
 const Store = {
   modo:'demo', db:null, auth:null, mem:null, cb:null,
   async init(){
+    if (typeof FIREBASE_CONFIG === 'undefined') throw new Error('CONFIG_QUEBRADA');
     if (!FIREBASE_CONFIG){ $('#demoBar').classList.remove('hidden'); $('#demoBar').innerHTML='Modo demonstração — nada é salvo de verdade. Senha de teste do painel: <b>operacao</b>'; this.mem = { operacoes:{}, fotos:{} }; return; }
-    const base='https://cdn.jsdelivr.net/npm/firebase@10.12.2/';
-    for (const f of ['firebase-app-compat.js','firebase-auth-compat.js','firebase-firestore-compat.js']) await loadScript(base+f);
-    firebase.initializeApp(FIREBASE_CONFIG);
+    if (typeof FIREBASE_CONFIG!=='object' || !FIREBASE_CONFIG.apiKey || !FIREBASE_CONFIG.projectId) throw new Error('CONFIG_INCOMPLETA');
+    // tenta o servidor do Google; se a rede bloquear, tenta o jsDelivr
+    const fontes=['https://www.gstatic.com/firebasejs/10.12.2/','https://cdn.jsdelivr.net/npm/firebase@10.12.2/'];
+    let carregou=false;
+    for (const base of fontes){
+      try{ for (const f of ['firebase-app-compat.js','firebase-auth-compat.js','firebase-firestore-compat.js']) await loadScript(base+f); carregou=true; break; }
+      catch(e){ console.warn('falhou', base); }
+    }
+    if (!carregou || !window.firebase) throw new Error('REDE_BLOQUEADA');
+    try{ firebase.initializeApp(FIREBASE_CONFIG); }catch(e){ throw new Error('CONFIG_INVALIDA: '+e.message); }
     this.db=firebase.firestore(); this.auth=firebase.auth(); this.modo='firebase';
   },
   async salvarFoto(opId, i, data){
@@ -621,7 +630,7 @@ function faltando(){
   if (!fotos.length) p.push('pelo menos 1 página digitalizada');
   return p;
 }
-function validar(){ const p=faltando(); $('#btnEnviar').disabled=p.length>0; $('#pend').textContent = p.length ? 'Falta: '+p.join(', ') : `Pronto para enviar ${fotos.length} página(s)`; }
+function validar(){ const p=faltando(); if ($('#btnEnviar').dataset.bloq) p.unshift('banco desconectado (veja o aviso vermelho no topo)'); $('#btnEnviar').disabled=p.length>0; $('#pend').textContent = p.length ? 'Falta: '+p.join(', ') : `Pronto para enviar ${fotos.length} página(s)`; }
 ['#mNome','#mPlaca','#mData'].forEach(s=>$(s).addEventListener('input', validar));
 $('#mPlaca').addEventListener('input', e=>e.target.value=e.target.value.toUpperCase());
 
@@ -762,7 +771,18 @@ function rota(){
 }
 window.addEventListener('hashchange', rota);
 (async()=>{
-  try{ await Store.init(); }catch(e){ toast('Sem conexão com o banco. Verifique a internet.', 5000); }
+  try{ await Store.init(); }
+  catch(e){
+    console.error(e);
+    const m=String(e.message||e);
+    let txt='Não consegui ligar o banco: '+m;
+    if (m==='CONFIG_QUEBRADA') txt='⚠ A configuração do Firebase foi colada com erro no index.html (passo 6). Confira se ficou exatamente: const FIREBASE_CONFIG = { apiKey: "...", ... }; — sem "const firebaseConfig =" no meio e sem apagar o ponto e vírgula.';
+    else if (m==='CONFIG_INCOMPLETA') txt='⚠ A configuração do Firebase está incompleta no index.html (passo 6): faltou o apiKey ou o projectId. Copie de novo o bloco inteiro entre { e }.';
+    else if (m==='REDE_BLOQUEADA') txt='⚠ Esta rede está bloqueando o Firebase (comum em rede de empresa ou antivírus). Teste no celular usando os dados móveis (4G/5G).';
+    else if (m.startsWith('CONFIG_INVALIDA')) txt='⚠ O Firebase não aceitou a configuração colada (passo 6). Copie de novo o bloco entre { e } no Firebase. Detalhe: '+m.slice(17);
+    const bar=$('#demoBar'); bar.classList.remove('hidden'); bar.style.background='#d64545'; bar.style.fontSize='14px'; bar.style.padding='10px 14px'; bar.textContent=txt;
+    $('#btnEnviar').dataset.bloq='1';
+  }
   prepForm(); rota();
 })();
 }
