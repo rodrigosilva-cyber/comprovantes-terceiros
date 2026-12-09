@@ -1,0 +1,760 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0B0B3C">
+<title>PortoEX · Comprovantes de Entrega</title>
+<meta name="claude:search" content="App de celular tipo scanner para motoristas terceirizados digitalizarem os comprovantes de entrega ao fim de cada operação, com nome, placa e data. O app acha as bordas do papel, endireita, recusa páginas ruins e gera um PDF para mandar no WhatsApp. Inclui painel interno para a equipe ver todas as operações e baixar os PDFs. Visual azul-marinho e laranja.">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/poppins@5/400.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/poppins@5/600.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@fontsource/montserrat@5/800.css">
+<script>
+/* =====================================================================
+   CONFIGURAÇÃO — veja o README para o passo a passo.
+   ===================================================================== */
+// 1) Cole aqui o firebaseConfig do seu projeto. Enquanto ficar null, roda em MODO DEMONSTRAÇÃO.
+const FIREBASE_CONFIG = apiKey: "AIzaSyAtlIiYDS_TjJojQ1Z5ipK0J63rPPWfXnw",
+  authDomain: "baixa-comprovantes.firebaseapp.com",
+  projectId: "baixa-comprovantes",
+  storageBucket: "baixa-comprovantes.firebasestorage.app",
+  messagingSenderId: "624719041202",
+  appId: "1:624719041202:web:babf3919eafecc67076fab",
+  measurementId: "G-TW650CNSDQ"
+// 2) Número de WhatsApp da PortoEX que recebe as fotos (com 55 + DDD, só números).
+const WHATSAPP_PORTOEX = "5547988577203";
+// 3) Acesso da operação (usuário criado no Firebase → Authentication). Não precisa ser e-mail real.
+//    Os motoristas NÃO usam senha: o link deles só envia, não mostra nada do que já foi enviado.
+const ACESSO_OPERACAO = "operacao@portoex.app";
+</script>
+<style>
+:root{
+  --navy:#0B0B3C; --orange:#FF6428; --orange-dk:#e2531b; --wa:#1fa855;
+  --bg:#f4f5f8; --card:#fff; --line:#e3e5ec; --text:#14142b; --muted:#6b6f80;
+  --ok:#1f9d55; --ok-bg:#e6f6ec; --warn:#b7791f; --warn-bg:#fdf3e1; --err:#d64545; --err-bg:#fdeaea; --r:14px;
+}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:Poppins,system-ui,-apple-system,"Segoe UI",sans-serif;font-size:16px;-webkit-text-size-adjust:100%}
+h1,h2,h3{font-family:Montserrat,Poppins,sans-serif;margin:0}
+button,input{font:inherit;color:inherit}
+.hidden{display:none!important}
+.top{background:var(--navy);color:#fff;padding:14px 18px;padding-top:calc(14px + env(safe-area-inset-top));display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:20}
+.logo{font-family:Montserrat,sans-serif;font-weight:800;letter-spacing:.06em;font-size:20px}
+.logo b{color:var(--orange)}
+.top .sub{font-size:12px;opacity:.75}
+.top .sp{flex:1}
+.top a,.top button.link{color:#fff;opacity:.85;font-size:13px;background:none;border:0;cursor:pointer;text-decoration:none;padding:8px 4px}
+.demo{background:var(--orange);color:#fff;text-align:center;font-size:12.5px;padding:6px 12px}
+
+.wrap{max-width:560px;margin:0 auto;padding:16px 16px 120px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:18px;margin-bottom:14px}
+.card h2{font-size:16px;margin-bottom:12px}
+.hint{color:var(--muted);font-size:13.5px;margin:-6px 0 12px}
+label{display:block;font-size:13.5px;font-weight:600;margin:12px 0 6px}
+input[type=text],input[type=date],input[type=email],input[type=password],input[type=search]{width:100%;padding:13px 14px;border:1.5px solid var(--line);border-radius:10px;background:#fff;outline:none;font-size:16px}
+input:focus{border-color:var(--navy)}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;border:0;border-radius:12px;padding:15px 18px;font-weight:600;font-size:16px;cursor:pointer;min-height:48px}
+.btn.pri{background:var(--orange);color:#fff}
+.btn.pri:active{background:var(--orange-dk)}
+.btn.sec{background:#fff;color:var(--navy);border:1.5px solid var(--navy)}
+.btn.wa{background:var(--wa);color:#fff}
+.btn.ghost{background:none;color:var(--muted);font-weight:400;font-size:14px;text-decoration:underline}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.sm{width:auto;padding:9px 14px;font-size:14px;border-radius:9px;min-height:40px}
+
+.add{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.add button{border:2px dashed #c6c9d6;border-radius:12px;background:#fafbfc;padding:18px 8px;cursor:pointer;text-align:center}
+.add .ic{font-size:28px;display:block;line-height:1.1}
+.add strong{display:block;color:var(--navy);font-size:14.5px;margin-top:4px}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:12px}
+.ph{position:relative;border-radius:10px;overflow:hidden;background:#fff;border:1px solid var(--line);aspect-ratio:3/4}
+.ph img{width:100%;height:100%;object-fit:contain;display:block;padding:4px 4px 22px}
+.ph .del{position:absolute;top:5px;right:5px;width:30px;height:30px;border-radius:50%;border:0;background:rgba(0,0,0,.6);color:#fff;font-size:17px;cursor:pointer}
+.ph .q{position:absolute;left:0;right:0;bottom:0;font-size:11px;font-weight:600;padding:4px 6px;text-align:center}
+.ph .q.ok{background:rgba(31,157,85,.9);color:#fff}
+.ph .q.err{background:rgba(214,69,69,.95);color:#fff}
+.ph.bad{outline:3px solid var(--err);outline-offset:-3px}
+.cnt{font-size:13.5px;color:var(--muted);margin:0 0 10px}
+.warnbox{background:var(--err-bg);color:#8a2a2a;border-radius:10px;padding:10px 12px;font-size:13.5px;margin-bottom:10px}
+.rej{display:grid;gap:8px;margin:10px 0}.rj{display:flex;gap:10px;align-items:center;background:#fff;border-radius:8px;padding:6px}.rj img{width:48px;height:64px;object-fit:cover;border-radius:6px;flex:none}
+.warnbox .btn{margin-top:4px}
+.tec{font-size:11px;color:#a66;margin-top:3px}
+.warnbox button.x0{background:none;border:0;color:#8a2a2a;text-decoration:underline;cursor:pointer;padding:4px 0;font-size:13.5px}
+.proc{font-size:13.5px;color:var(--muted);text-align:center;padding:8px}
+
+.footer-send{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--line);padding:12px 16px;padding-bottom:calc(12px + env(safe-area-inset-bottom));z-index:15}
+.footer-send .in{max-width:560px;margin:0 auto}
+.pend{font-size:12.5px;color:var(--muted);text-align:center;margin-top:6px}
+.bar{height:6px;background:#eceef3;border-radius:4px;overflow:hidden;margin-top:8px}
+.bar i{display:block;height:100%;background:var(--orange);width:0;transition:width .2s}
+
+.done{text-align:center;padding:28px 18px}
+.done .ok{width:72px;height:72px;border-radius:50%;background:var(--ok-bg);color:var(--ok);font-size:38px;display:grid;place-items:center;margin:0 auto 12px}
+.done h2{font-size:21px;margin-bottom:6px}
+.done p{color:var(--muted);margin:0 0 16px;font-size:14.5px}
+.resume{text-align:left;background:var(--bg);border-radius:10px;padding:12px 14px;font-size:14.5px;margin-bottom:16px;line-height:1.7}
+.done .btns{display:grid;gap:10px}
+.small{font-size:12.5px;color:var(--muted);margin-top:4px}
+
+/* painel */
+.pwrap{max-width:1280px;margin:0 auto;padding:18px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-bottom:16px}
+.kpi{background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:14px 16px}
+.kpi .l{font-size:12.5px;color:var(--muted)}
+.kpi .v{font-family:Montserrat,sans-serif;font-size:28px;font-weight:800;color:var(--navy);margin-top:2px}
+.toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:end;background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;margin-bottom:14px}
+.toolbar .f{display:flex;flex-direction:column;gap:4px;font-size:12px;color:var(--muted)}
+.toolbar input{padding:9px 11px;font-size:14px}
+.toolbar .grow{flex:1;min-width:200px}
+.tbl{background:#fff;border:1px solid var(--line);border-radius:var(--r);overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{text-align:left;font-weight:600;font-size:12px;color:var(--muted);padding:11px 12px;border-bottom:1px solid var(--line);background:#fafbfc;white-space:nowrap}
+td{padding:10px 12px;border-bottom:1px solid var(--line);vertical-align:middle}
+td.n{text-align:right;white-space:nowrap}
+tr.click{cursor:pointer}
+tr.click:hover td{background:#fafbff}
+td .th{width:50px;height:50px;border-radius:8px;object-fit:cover;background:#ddd;display:block}
+td .nm{font-weight:600}
+.empty{text-align:center;color:var(--muted);padding:50px 20px}
+.login{max-width:380px;margin:60px auto;background:#fff;border:1px solid var(--line);border-radius:var(--r);padding:26px}
+.err-msg{color:var(--err);font-size:13.5px;margin-top:10px}
+.det{position:fixed;inset:0;background:rgba(11,11,60,.6);z-index:60;display:flex;justify-content:center;align-items:center;padding:16px}
+.det .box{background:#fff;border-radius:16px;width:100%;max-width:1100px;max-height:94vh;overflow:auto;padding:20px}
+.det .hd{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin-bottom:14px;padding-right:40px}
+.det h3{font-size:20px;color:var(--navy)}
+.det .meta{color:var(--muted);font-size:14px}
+.det .sp{flex:1}
+.gal{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px}
+.gal a{display:block;border-radius:10px;overflow:hidden;background:#111;aspect-ratio:3/4}
+.gal img{width:100%;height:100%;object-fit:contain;display:block;background:#fff}
+.x{position:fixed;top:24px;right:28px;background:#fff;border:0;border-radius:50%;width:40px;height:40px;font-size:22px;cursor:pointer;z-index:70;box-shadow:0 2px 10px rgba(0,0,0,.2)}
+.viewer{position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:80;display:flex;align-items:center;justify-content:center;flex-direction:column;gap:10px;padding:16px}
+.viewer img{max-width:100%;max-height:84vh;object-fit:contain}
+.viewer .vb{display:flex;gap:10px}
+.viewer .vb .btn{background:#fff;color:var(--navy)}
+@media (max-width:700px){.hide-m{display:none}}
+.scan{position:fixed;inset:0;background:#0b0b1e;z-index:90;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top);padding-bottom:env(safe-area-inset-bottom)}
+.scan-top{color:#fff;text-align:center;padding:14px;font-size:14.5px}
+.scan-area{position:relative;flex:1;margin:0 12px;touch-action:none;overflow:hidden}
+.scan-area canvas{position:absolute}
+.scan-svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.scan-svg polygon{fill:rgba(255,100,40,.18);stroke:#FF6428;stroke-width:2.5}
+.hd{position:absolute;width:30px;height:30px;margin:-15px 0 0 -15px;border-radius:50%;background:#FF6428;border:3px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.5);touch-action:none;cursor:grab}
+.hd::after{content:"";position:absolute;inset:-14px;border-radius:50%}
+.scan-bar{display:flex;gap:8px;align-items:center;padding:12px}
+.toast{position:fixed;left:50%;bottom:100px;transform:translateX(-50%);background:var(--navy);color:#fff;padding:11px 18px;border-radius:10px;font-size:14px;z-index:99}
+.spin{width:18px;height:18px;border:2.5px solid rgba(255,255,255,.4);border-top-color:#fff;border-radius:50%;animation:s .8s linear infinite}
+@keyframes s{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<div id="demoBar" class="demo hidden">Modo demonstração — nada é salvo de verdade (some ao recarregar). Configure o Firebase para usar.</div>
+
+<!-- ======================= MOTORISTA ======================= -->
+<div id="viewMotorista">
+  <header class="top">
+    <div><div class="logo">PORTO<b>EX</b></div><div class="sub">Comprovantes de entrega</div></div>
+    <div class="sp"></div>
+  </header>
+
+  <main class="wrap" id="formWrap">
+    <section class="card">
+      <h2>Dados da operação</h2>
+      <label for="mNome">Nome</label>
+      <input type="text" id="mNome" autocomplete="name" placeholder="Seu nome completo">
+      <div class="row">
+        <div><label for="mPlaca">Placa</label><input type="text" id="mPlaca" placeholder="ABC1D23" maxlength="8" style="text-transform:uppercase"></div>
+        <div><label for="mData">Data</label><input type="date" id="mData"></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <h2>Digitalizar comprovantes</h2>
+      <p class="hint">Coloque o canhoto numa superfície escura, tire a foto de cima e com boa luz. O app acha as bordas, endireita e transforma em PDF. NF, MD e recebedor precisam ficar nítidos — <b>página tremida, escura, com reflexo ou de longe é recusada.</b></p>
+      <div id="warn"></div>
+      <p class="cnt hidden" id="cnt"></p>
+      <div class="grid" id="grid"></div>
+      <div class="proc hidden" id="proc">Analisando fotos…</div>
+      <div class="add">
+        <button type="button" id="btnCam"><span class="ic">📄</span><strong>Digitalizar</strong></button>
+        <button type="button" id="btnGal"><span class="ic">🖼️</span><strong>Escolher da galeria</strong></button>
+      </div>
+      <input type="file" id="inCam" accept="image/*" capture="environment" class="hidden">
+      <input type="file" id="inGal" accept="image/*" multiple class="hidden">
+    </section>
+  </main>
+
+  <div class="footer-send" id="footer">
+    <div class="in">
+      <button class="btn pri" id="btnEnviar" disabled>Salvar e enviar</button>
+      <div class="pend" id="pend"></div>
+      <div class="bar hidden" id="bar"><i></i></div>
+    </div>
+  </div>
+
+  <main class="wrap hidden" id="doneWrap">
+    <section class="card done">
+      <div class="ok">✓</div>
+      <h2>Comprovantes salvos na PortoEX</h2>
+      <div class="resume" id="resume"></div>
+      <p>Agora mande o PDF no WhatsApp da PortoEX:</p>
+      <div class="btns">
+        <button class="btn wa" id="btnWa">Mandar PDF no WhatsApp</button>
+        <div class="small" id="waHint">Vai abrir o WhatsApp com o PDF. Escolha o contato <b>PortoEX</b> e envie.</div>
+        <button class="btn sec" id="btnNova">Nova operação</button>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- ======================= PAINEL ======================= -->
+<div id="viewPainel" class="hidden">
+  <header class="top">
+    <div><div class="logo">PORTO<b>EX</b></div><div class="sub">Painel · Comprovantes dos terceiros</div></div>
+    <div class="sp"></div>
+    <span id="userMail" class="hide-m" style="font-size:13px;opacity:.75"></span>
+    <button class="link hidden" id="btnSair">Sair</button>
+  </header>
+
+  <div id="loginBox" class="login hidden">
+    <h2 style="font-size:19px">Acesso da operação</h2>
+    <p style="color:var(--muted);font-size:13.5px;margin:6px 0 0">Painel com todas as operações e comprovantes enviados pelos motoristas.</p>
+    <label for="lgPass">Senha da operação</label><input type="password" id="lgPass" autocomplete="current-password">
+    <div style="height:14px"></div>
+    <button class="btn pri" id="btnLogin">Entrar</button>
+    <div class="err-msg" id="lgErr"></div>
+  </div>
+
+  <main class="pwrap hidden" id="painelMain">
+    <div class="kpis" id="kpis"></div>
+    <div class="toolbar">
+      <div class="f grow">Buscar<input type="search" id="fBusca" placeholder="Nome do motorista ou placa"></div>
+      <div class="f">De<input type="date" id="fDe"></div>
+      <div class="f">Até<input type="date" id="fAte"></div>
+      <button class="btn sec sm" id="btnLimpar">Limpar filtros</button>
+    </div>
+    <div class="tbl">
+      <table>
+        <thead><tr><th></th><th>Data</th><th>Motorista</th><th>Placa</th><th class="n">Páginas</th><th class="hide-m">Enviado em</th></tr></thead>
+        <tbody id="tbody"></tbody>
+      </table>
+      <div class="empty hidden" id="empty">Nenhuma operação encontrada.</div>
+    </div>
+  </main>
+</div>
+
+<div class="det hidden" id="det">
+  <button class="x" id="detX" aria-label="Fechar">×</button>
+  <div class="box">
+    <div class="hd">
+      <div><h3 id="dNome"></h3><div class="meta" id="dMeta"></div></div>
+      <div class="sp"></div>
+      <button class="btn pri sm" id="btnPdf">Baixar PDF</button>
+    </div>
+    <div class="gal" id="gal"></div>
+  </div>
+</div>
+
+<div class="scan hidden" id="scan">
+  <div class="scan-top">Ajuste os 4 cantos nas bordas do papel</div>
+  <div class="scan-area" id="scanArea">
+    <canvas id="scanCv"></canvas>
+    <svg class="scan-svg"><polygon id="scanPoly"></polygon></svg>
+    <div class="hd"></div><div class="hd"></div><div class="hd"></div><div class="hd"></div>
+  </div>
+  <div class="scan-bar">
+    <button class="btn ghost sm" id="scanCancel" style="color:#ccc">Descartar</button>
+    <button class="btn ghost sm" id="scanTudo" style="color:#ccc">Foto inteira</button>
+    <button class="btn pri" id="scanOk" style="width:auto;flex:1">Digitalizar</button>
+  </div>
+</div>
+
+<div class="viewer hidden" id="viewer">
+  <img id="vImg" alt="">
+  <div class="vb"><button class="btn sm" id="vPrev">‹ Anterior</button><a class="btn sm" id="vDown" style="text-decoration:none">Baixar</a><button class="btn sm" id="vNext">Próxima ›</button><button class="btn sm" id="vClose">Fechar</button></div>
+</div>
+
+<script>
+{
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad = n => String(n).padStart(2,'0');
+const isoDia = d => `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;
+const fmtData = iso => iso ? iso.split('-').reverse().join('/') : '—';
+const fmtDT = ms => { const d=new Date(ms); return `${pad(d.getDate())}/${pad(d.getMonth()+1)} ${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,8);
+const toast = (m, ms=2800) => { const t=document.createElement('div'); t.className='toast'; t.textContent=m; document.body.appendChild(t); setTimeout(()=>t.remove(), ms); };
+const lsGet = (k,d) => { try{ const v=localStorage.getItem(k); return v?JSON.parse(v):d; }catch(e){ return d; } };
+const lsSet = (k,v) => { try{ localStorage.setItem(k, JSON.stringify(v)); return true; }catch(e){ return false; } };
+const loadScript = src => new Promise((ok,err)=>{ const s=document.createElement('script'); s.src=src; s.onload=ok; s.onerror=()=>err(new Error('Falha ao carregar '+src)); document.head.appendChild(s); });
+
+/* ============ banco ============
+   operacoes/{id}: nome, placa, data, qtdFotos, capa (miniatura), criadoEm
+   fotos/{id}_{n}: operacaoId, idx, data (foto em JPEG)                     */
+const Store = {
+  modo:'demo', db:null, auth:null, mem:null, cb:null,
+  async init(){
+    if (!FIREBASE_CONFIG){ $('#demoBar').classList.remove('hidden'); $('#demoBar').innerHTML='Modo demonstração — nada é salvo de verdade. Senha de teste do painel: <b>operacao</b>'; this.mem = { operacoes:{}, fotos:{} }; return; }
+    const base='https://cdn.jsdelivr.net/npm/firebase@10.12.2/';
+    for (const f of ['firebase-app-compat.js','firebase-auth-compat.js','firebase-firestore-compat.js']) await loadScript(base+f);
+    firebase.initializeApp(FIREBASE_CONFIG);
+    this.db=firebase.firestore(); this.auth=firebase.auth(); this.modo='firebase';
+  },
+  async salvarFoto(opId, i, data){
+    if (this.modo==='demo'){ this.mem.fotos[`${opId}_${i}`]=data; return; }
+    await this.db.collection('fotos').doc(`${opId}_${i}`).set({operacaoId:opId, idx:i, data});
+  },
+  async salvarOperacao(op){
+    if (this.modo==='demo'){ this.mem.operacoes[op.id]=op; this.emit(); return; }
+    await this.db.collection('operacoes').doc(op.id).set(op);
+  },
+  async fotos(op){
+    const out=[];
+    for (let i=0;i<op.qtdFotos;i++){
+      if (this.modo==='demo'){ out.push(this.mem.fotos[`${op.id}_${i}`]); continue; }
+      const d=await this.db.collection('fotos').doc(`${op.id}_${i}`).get(); if (d.exists) out.push(d.data().data);
+    }
+    return out.filter(Boolean);
+  },
+  // ---- acessos ----
+  demoUser:null, authCbs:[],
+  usuario(){ return this.modo==='demo' ? this.demoUser : (this.auth.currentUser && this.auth.currentUser.email); },
+  aoMudarAcesso(cb){ if (this.modo==='demo'){ this.authCbs.push(cb); cb(this.demoUser); } else this.auth.onAuthStateChanged(u=>cb(u&&u.email)); },
+  async entrar(email, senha){
+    if (this.modo==='demo'){
+      const ok = email===ACESSO_OPERACAO && senha==='operacao';
+      if (!ok) throw new Error('senha'); this.demoUser=email; this.authCbs.forEach(f=>f(email)); return;
+    }
+    await this.auth.signInWithEmailAndPassword(email, senha);
+  },
+  async sair(){ if (this.modo==='demo'){ this.demoUser=null; this.authCbs.forEach(f=>f(null)); } else await this.auth.signOut(); },
+  emit(){ if(this.cb) this.cb(Object.values(this.mem.operacoes).sort((a,b)=>b.criadoEm-a.criadoEm)); },
+  ouvir(cb){
+    this.cb=cb;
+    if (this.modo==='demo'){ this.emit(); return; }
+    this.db.collection('operacoes').orderBy('criadoEm','desc').limit(2000)
+      .onSnapshot(s=>cb(s.docs.map(d=>d.data())), e=>toast('Erro ao carregar: '+e.message, 5000));
+  }
+};
+
+/* ============ fotos: compressão + checagem de nitidez/luz ============ */
+const LIM = {
+  ladoMin: 1000,      // foto com menos de 1000 px no lado maior = resolução baixa (print, foto reenviada)
+  nitidezMin: 80,     // nitidez mínima nas áreas com texto (aumente = mais exigente; diminua = mais tolerante)
+  papelMin: 90,       // brilho mínimo do papel (abaixo disso = foto escura)
+  blocosTextoMin: 3   // o texto precisa aparecer em pelo menos 3 dos 16 pedaços da foto
+};
+const MOTIVOS = {
+  resolucao: ['Comprovante pequeno demais', 'Chegue mais perto para o papel ocupar a tela toda. Não use print nem foto reenviada.'],
+  vazia:     ['Comprovante não aparece', 'Chegue mais perto: o canhoto tem que ocupar quase toda a foto.'],
+  tremida:   ['Foto tremida ou fora de foco', 'Apoie os cotovelos, toque na tela em cima do canhoto para focar e espere 1 segundo.'],
+  escura:    ['Foto escura', 'Procure um lugar com mais luz ou ligue o flash.'],
+  reflexo:   ['Reflexo de luz', 'Incline um pouco o celular para tirar o brilho de cima do papel.']
+};
+/* Abre a foto de qualquer celular. Foto HEIC/HEIF (padrão do iPhone) é convertida para JPEG
+   aqui mesmo quando o navegador não sabe abrir esse formato (Android, Chrome, Windows). */
+const ehHeic = f => /hei[cf]/i.test(f.type) || /\.hei[cf]$/i.test(f.name||'');
+const carregar = blob => new Promise((ok,err)=>{ const u=URL.createObjectURL(blob), im=new Image(); im.onload=()=>ok(im); im.onerror=()=>{ URL.revokeObjectURL(u); err(new Error('decode')); }; im.src=u; });
+async function heicParaJpeg(file){
+  if (!window.heic2any){
+    $('#proc').textContent='Preparando conversor de fotos do iPhone…';
+    await loadScript('https://cdn.jsdelivr.net/npm/heic2any@0.0.4/dist/heic2any.min.js');
+  }
+  $('#proc').textContent='Convertendo foto do iPhone…';
+  const r = await heic2any({ blob:file, toType:'image/jpeg', quality:0.92 });
+  return Array.isArray(r) ? r[0] : r;
+}
+async function abrirImg(file){
+  if (!ehHeic(file)){
+    try { return await carregar(file); }
+    catch(e){ /* pode ser HEIC sem extensão: tenta converter abaixo */ }
+  } else {
+    try { return await carregar(file); } catch(e){} // Safari abre HEIC direto
+  }
+  try { if (window.createImageBitmap) return await createImageBitmap(file); } catch(e){}  // 2ª forma de abrir, antes do conversor
+  try { return await carregar(await heicParaJpeg(file)); }
+  catch(e){ throw new Error('Não consegui abrir esta foto. Tente de novo pelo botão "Digitalizar".'); }
+}
+const larg = im => im.naturalWidth || im.width, alt = im => im.naturalHeight || im.height;
+function canvasDe(im, lado){
+  const k=Math.min(1, lado/Math.max(larg(im), alt(im)));
+  const c=document.createElement('canvas'); c.width=Math.round(larg(im)*k); c.height=Math.round(alt(im)*k);
+  const x=c.getContext('2d',{willReadFrequently:true}); x.imageSmoothingQuality='high'; x.drawImage(im,0,0,c.width,c.height); return c;
+}
+/* A foto é dividida em 16 pedaços. A nitidez é medida só nos pedaços que têm texto,
+   e vale a MEDIANA deles: assim o fundo (mesa, banco do caminhão) não "salva" um comprovante borrado. */
+function medir(im){
+  const lado=Math.max(larg(im), alt(im));
+  if (lado < LIM.ladoMin) return {motivo:'resolucao', lado};
+  const c=canvasDe(im,1000), w=c.width, h=c.height, px=c.getContext('2d').getImageData(0,0,w,h).data;
+  const g=new Float32Array(w*h);
+  for (let i=0,j=0;i<px.length;i+=4,j++) g[j]=.299*px[i]+.587*px[i+1]+.114*px[i+2];
+  // suaviza o ruído do sensor (grão) antes de medir — senão o grão parece "nitidez"
+  const g2=new Float32Array(w*h);
+  for (let y=1;y<h-1;y++) for (let x=1;x<w-1;x++){ const k=y*w+x;
+    g2[k]=(g[k-w-1]+g[k-w+1]+g[k+w-1]+g[k+w+1] + 2*(g[k-w]+g[k+w]+g[k-1]+g[k+1]) + 4*g[k])/16; }
+  const N=4, tw=Math.floor(w/N), th=Math.floor(h/N), blocos=[];
+  for (let by=0;by<N;by++) for (let bx=0;bx<N;bx++){
+    let n=0,mg=0,sg=0,ml=0,sl=0,est=0;
+    const x0=Math.max(2,bx*tw), x1=Math.min(w-2,(bx+1)*tw), y0=Math.max(2,by*th), y1=Math.min(h-2,(by+1)*th);
+    for (let y=y0;y<y1;y+=1) for (let x=x0;x<x1;x+=1){
+      const k=y*w+x, v=g[k], l=g2[k-w]+g2[k+w]+g2[k-1]+g2[k+1]-4*g2[k];
+      n++; if(v>=250) est++; let d=v-mg; mg+=d/n; sg+=d*(v-mg); d=l-ml; ml+=d/n; sl+=d*(l-ml);
+    }
+    blocos.push({ bx, by, media:mg, desvio:Math.sqrt(sg/n), lap:sl/n, est:est/n });
+  }
+  // papel = pedaços claros em relação ao pedaço mais claro da foto (funciona com luz forte ou fraca)
+  const maisClaro=[...blocos.map(b=>b.media)].sort((a,b)=>b-a)[3]; // 4º pedaço mais claro (uma mancha de reflexo não distorce)
+  const papelBlocos=blocos.filter(b=>b.media>Math.max(60, maisClaro*.75) && b.desvio>12);
+  const texto=papelBlocos.map(b=>b.lap).sort((a,b)=>a-b);
+  const nitidez = texto.length ? texto[Math.floor(texto.length/2)] : 0;
+  // reflexo = uma mancha branca estourada SEM texto, enquanto o resto do papel NÃO está estourado.
+  // (papel branco todo bem iluminado, com o texto aparecendo, não é reflexo)
+  const estPapel=papelBlocos.map(b=>b.est).sort((a,b)=>a-b)[Math.floor(papelBlocos.length/2)] ?? 1;
+  const manchas=blocos.filter(b=>b.est>.6 && b.desvio<10).length;
+  const centroQueimado = estPapel < .3 ? manchas : 0;
+  const r={ lado, papel:Math.round(maisClaro), nitidez:Math.round(nitidez), blocosTexto:texto.length, centroQueimado, motivo:'' };
+  if (maisClaro < LIM.papelMin) r.motivo='escura';
+  else if (centroQueimado >= 1) r.motivo='reflexo';
+  else if (texto.length < LIM.blocosTextoMin) r.motivo='vazia';
+  else if (nitidez < LIM.nitidezMin) r.motivo='tremida';
+  return r;
+}
+function comprimir(im){
+  const c=canvasDe(im,1600); let q=.8, d=c.toDataURL('image/jpeg',q);
+  while (d.length>850000 && q>.45){ q-=.1; d=c.toDataURL('image/jpeg',q); }
+  return d;
+}
+
+/* ============ SCANNER: acha o papel, endireita e deixa com cara de digitalizado ============ */
+// 1) acha as bordas do papel (maior região clara da foto) → 4 cantos em 0..1 (sup.esq, sup.dir, inf.dir, inf.esq)
+function detectarCantos(im){
+  const c=canvasDe(im,360), w=c.width, h=c.height, px=c.getContext('2d').getImageData(0,0,w,h).data;
+  const g=new Uint8Array(w*h), hist=new Array(256).fill(0);
+  for (let i=0,j=0;i<px.length;i+=4,j++){ const v=(.299*px[i]+.587*px[i+1]+.114*px[i+2])|0; g[j]=v; hist[v]++; }
+  let tot=w*h, sum=0; for (let t=0;t<256;t++) sum+=t*hist[t];
+  let sB=0,wB=0,best=0,lim=128;
+  for (let t=0;t<256;t++){ wB+=hist[t]; if(!wB) continue; const wF=tot-wB; if(!wF) break; sB+=t*hist[t];
+    const mB=sB/wB, mF=(sum-sB)/wF, v=wB*wF*(mB-mF)**2; if (v>best){best=v; lim=t;} }
+  const vis=new Uint8Array(w*h), pilha=new Int32Array(w*h); let melhor=null;
+  for (let s0=0;s0<w*h;s0++){
+    if (vis[s0] || g[s0]<=lim) continue;
+    let top=0, n=0, c4=[[1e9,0,0],[-1e9,0,0],[1e9,0,0],[-1e9,0,0]]; // min(x+y), max(x+y), min(x-y), max(x-y)
+    pilha[top++]=s0; vis[s0]=1;
+    while (top){ const k=pilha[--top], x=k%w, y=(k-x)/w; n++;
+      const a=x+y, d=x-y;
+      if (a<c4[0][0]) c4[0]=[a,x,y]; if (a>c4[1][0]) c4[1]=[a,x,y]; if (d<c4[2][0]) c4[2]=[d,x,y]; if (d>c4[3][0]) c4[3]=[d,x,y];
+      if (x>0 && !vis[k-1] && g[k-1]>lim){ vis[k-1]=1; pilha[top++]=k-1; }
+      if (x<w-1 && !vis[k+1] && g[k+1]>lim){ vis[k+1]=1; pilha[top++]=k+1; }
+      if (y>0 && !vis[k-w] && g[k-w]>lim){ vis[k-w]=1; pilha[top++]=k-w; }
+      if (y<h-1 && !vis[k+w] && g[k+w]>lim){ vis[k+w]=1; pilha[top++]=k+w; }
+    }
+    if (!melhor || n>melhor.n) melhor={n,c4};
+  }
+  const padrao=[{x:.05,y:.05},{x:.95,y:.05},{x:.95,y:.95},{x:.05,y:.95}];
+  if (!melhor || melhor.n < .12*w*h) return padrao;
+  const [tl,br,bl,tr]=melhor.c4, P=p=>({x:p[1]/(w-1), y:p[2]/(h-1)});
+  return [P(tl),P(tr),P(br),P(bl)];
+}
+
+// 2) tela para o motorista conferir/ajustar os cantos com o dedo
+function editarCantos(im, cantos){
+  return new Promise(resolve=>{
+    const box=$('#scan'), area=$('#scanArea'), cv=$('#scanCv'), poly=$('#scanPoly');
+    let pts=cantos.map(p=>({...p})), r={x:0,y:0,w:1,h:1}, arr=-1;
+    const hs=[...area.querySelectorAll('.hd')];
+    function layout(){
+      const aw=area.clientWidth, ah=area.clientHeight, k=Math.min(aw/larg(im), ah/alt(im));
+      r={w:Math.round(larg(im)*k), h:Math.round(alt(im)*k)}; r.x=Math.round((aw-r.w)/2); r.y=Math.round((ah-r.h)/2);
+      const d=window.devicePixelRatio||1; cv.width=r.w*d; cv.height=r.h*d;
+      Object.assign(cv.style,{left:r.x+'px',top:r.y+'px',width:r.w+'px',height:r.h+'px'});
+      cv.getContext('2d').drawImage(im,0,0,cv.width,cv.height); desenhar();
+    }
+    function desenhar(){
+      const P=pts.map(p=>[r.x+p.x*r.w, r.y+p.y*r.h]);
+      poly.setAttribute('points', P.map(p=>p.join(',')).join(' '));
+      hs.forEach((hd,i)=>{ hd.style.left=P[i][0]+'px'; hd.style.top=P[i][1]+'px'; });
+    }
+    const mover=e=>{ if(arr<0) return; const b=area.getBoundingClientRect();
+      pts[arr]={ x:Math.min(1,Math.max(0,(e.clientX-b.left-r.x)/r.w)), y:Math.min(1,Math.max(0,(e.clientY-b.top-r.y)/r.h)) }; desenhar(); };
+    hs.forEach((hd,i)=>{ hd.onpointerdown=e=>{ arr=i; hd.setPointerCapture(e.pointerId); e.preventDefault(); }; hd.onpointermove=mover; hd.onpointerup=()=>arr=-1; });
+    const fim=v=>{ box.classList.add('hidden'); window.removeEventListener('resize', layout); resolve(v); };
+    $('#scanOk').onclick=()=>fim(pts);
+    $('#scanCancel').onclick=()=>fim(null);
+    $('#scanTudo').onclick=()=>{ pts=[{x:0,y:0},{x:1,y:0},{x:1,y:1},{x:0,y:1}]; desenhar(); };
+    box.classList.remove('hidden'); window.addEventListener('resize', layout); requestAnimationFrame(layout);
+  });
+}
+
+// 3) endireita o papel (correção de perspectiva)
+function resolver8(A,b){ const n=8; for(let i=0;i<n;i++){ let m=i; for(let k=i+1;k<n;k++) if(Math.abs(A[k][i])>Math.abs(A[m][i])) m=k;
+  [A[i],A[m]]=[A[m],A[i]]; [b[i],b[m]]=[b[m],b[i]];
+  for(let k=i+1;k<n;k++){ const f=A[k][i]/A[i][i]; for(let j=i;j<n;j++) A[k][j]-=f*A[i][j]; b[k]-=f*b[i]; } }
+  const x=new Array(n); for(let i=n-1;i>=0;i--){ let s=b[i]; for(let j=i+1;j<n;j++) s-=A[i][j]*x[j]; x[i]=s/A[i][i]; } return x; }
+function retificar(im, cantos){
+  const src=canvasDe(im,3000), sw=src.width, sh=src.height, sp=src.getContext('2d').getImageData(0,0,sw,sh).data;
+  const q=cantos.map(p=>({x:p.x*(sw-1), y:p.y*(sh-1)})), dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y);
+  let W=Math.max(dist(q[0],q[1]),dist(q[3],q[2])), H=Math.max(dist(q[0],q[3]),dist(q[1],q[2]));
+  const k=Math.min(1, 2000/Math.max(W,H)); W=Math.max(10,Math.round(W*k)); H=Math.max(10,Math.round(H*k));
+  const d=[{x:0,y:0},{x:W-1,y:0},{x:W-1,y:H-1},{x:0,y:H-1}], A=[], b=[];
+  for (let i=0;i<4;i++){ const {x,y}=d[i], u=q[i].x, v=q[i].y;
+    A.push([x,y,1,0,0,0,-u*x,-u*y]); b.push(u); A.push([0,0,0,x,y,1,-v*x,-v*y]); b.push(v); }
+  const [a0,a1,a2,a3,a4,a5,a6,a7]=resolver8(A,b);
+  const out=document.createElement('canvas'); out.width=W; out.height=H;
+  const ctx=out.getContext('2d'), od=ctx.createImageData(W,H), o=od.data;
+  for (let y=0;y<H;y++) for (let x=0;x<W;x++){
+    const z=a6*x+a7*y+1, fx=(a0*x+a1*y+a2)/z, fy=(a3*x+a4*y+a5)/z;
+    const x0=Math.max(0,Math.min(sw-2,fx|0)), y0=Math.max(0,Math.min(sh-2,fy|0)), tx=Math.min(1,Math.max(0,fx-x0)), ty=Math.min(1,Math.max(0,fy-y0));
+    const i00=(y0*sw+x0)*4, i10=i00+4, i01=i00+sw*4, i11=i01+4, oi=(y*W+x)*4;
+    for (let c=0;c<3;c++) o[oi+c]=(sp[i00+c]*(1-tx)+sp[i10+c]*tx)*(1-ty)+(sp[i01+c]*(1-tx)+sp[i11+c]*tx)*ty;
+    o[oi+3]=255;
+  }
+  ctx.putImageData(od,0,0); out.escala=k; return out;
+}
+
+// 4) "cara de scanner": fundo branco uniforme, texto escuro (remove sombra e cor do papel)
+function realcar(cv){
+  const w=cv.width, h=cv.height, ctx=cv.getContext('2d'), id=ctx.getImageData(0,0,w,h), p=id.data;
+  const sw=Math.max(2,Math.round(w/24)), sh=Math.max(2,Math.round(h/24));
+  const sm=document.createElement('canvas'); sm.width=sw; sm.height=sh; const sx=sm.getContext('2d',{willReadFrequently:true});
+  sx.imageSmoothingQuality='high'; sx.drawImage(cv,0,0,sw,sh);
+  const sd=sx.getImageData(0,0,sw,sh), s=sd.data; let g=new Float32Array(sw*sh);
+  for (let i=0,j=0;i<s.length;i+=4,j++) g[j]=.299*s[i]+.587*s[i+1]+.114*s[i+2];
+  for (let it=0;it<3;it++){ const n=new Float32Array(sw*sh); // "apaga" o texto: fica só o fundo do papel
+    for (let y=0;y<sh;y++) for (let x=0;x<sw;x++){ let m=0; for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++){ const yy=Math.min(sh-1,Math.max(0,y+dy)), xx=Math.min(sw-1,Math.max(0,x+dx)); m=Math.max(m,g[yy*sw+xx]); } n[y*sw+x]=m; }
+    g=n; }
+  for (let i=0,j=0;i<s.length;i+=4,j++){ s[i]=s[i+1]=s[i+2]=g[j]; }
+  sx.putImageData(sd,0,0);
+  const bg=document.createElement('canvas'); bg.width=w; bg.height=h; const bx=bg.getContext('2d',{willReadFrequently:true});
+  bx.imageSmoothingQuality='high'; bx.drawImage(sm,0,0,w,h); const B=bx.getImageData(0,0,w,h).data;
+  for (let i=0;i<p.length;i+=4){
+    const v=.299*p[i]+.587*p[i+1]+.114*p[i+2], r=Math.min(1, v/Math.max(30,B[i]));
+    const t=Math.min(1,Math.max(0,(r-.35)/.55)), o=255*Math.pow(t,1.6);
+    p[i]=p[i+1]=p[i+2]=o;
+  }
+  const out=document.createElement('canvas'); out.width=w; out.height=h; out.getContext('2d').putImageData(id,0,0); return out;
+}
+
+// 5) PDF com todas as páginas (uma página A4 por comprovante)
+async function gerarPDF(paginas, info){
+  if (!window.jspdf) await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+  const doc=new window.jspdf.jsPDF({unit:'mm', format:'a4', compress:true});
+  for (let i=0;i<paginas.length;i++){
+    if (i) doc.addPage();
+    const im=await carregar(await (await fetch(paginas[i])).blob());
+    const mw=194, mh=270, k=Math.min(mw/larg(im), mh/alt(im)), w=larg(im)*k, h=alt(im)*k;
+    doc.setFontSize(8); doc.setTextColor(90);
+    doc.text(`PortoEX · Comprovantes de entrega · ${info.nome} · Placa ${info.placa} · ${fmtData(info.data)} · pág. ${i+1}/${paginas.length}`, 8, 9);
+    doc.addImage(paginas[i], 'JPEG', (210-w)/2, 14, w, h, undefined, 'FAST');
+  }
+  return doc.output('blob');
+}
+const nomePDF = u => `Comprovantes_${u.placa}_${u.data}.pdf`;
+
+/* ============ tela do motorista ============ */
+let fotos=[]; // só fotos aprovadas: {id, data, thumb, m}
+let ultima=null;
+
+function prepForm(){
+  const m=lsGet('pxc_motorista',{});
+  $('#mNome').value=m.nome||''; $('#mPlaca').value=m.placa||''; $('#mData').value=isoDia(new Date());
+  fotos=[]; recusadas=[]; render();
+}
+let recusadas=[]; // {thumb, motivo}
+async function adicionar(files){
+  if (!files.length) return;
+  recusadas=[];
+  $('#proc').classList.remove('hidden');
+  let i=0;
+  for (const f of files){
+    i++;
+    try{
+      $('#proc').textContent = `Abrindo foto ${i} de ${files.length}…`;
+      const im=await abrirImg(f);
+      const cantos=await editarCantos(im, detectarCantos(im));
+      if (!cantos){ URL.revokeObjectURL(im.src); continue; }
+      $('#proc').textContent = `Digitalizando página ${i} de ${files.length}…`;
+      await new Promise(r=>setTimeout(r,30));
+      const plano=retificar(im, cantos);
+      URL.revokeObjectURL(im.src);
+      const m=medir(plano);
+      if (m.motivo){ recusadas.push({thumb:canvasDe(plano,260).toDataURL('image/jpeg',.7), motivo:m.motivo, m}); }
+      else {
+        const scan=realcar(plano);
+        fotos.push({ id:uid(), data:comprimir(scan), thumb:canvasDe(scan,260).toDataURL('image/jpeg',.75), m });
+      }
+    }catch(e){ console.error(e); toast(e.message); }
+    render();
+    await new Promise(r=>setTimeout(r,0));
+  }
+  $('#proc').classList.add('hidden');
+  if (recusadas.length) $('#warn').scrollIntoView({behavior:'smooth', block:'center'});
+}
+$('#btnCam').onclick = () => $('#inCam').click();
+$('#btnGal').onclick = () => $('#inGal').click();
+$('#inCam').onchange = e => { const f=[...e.target.files]; e.target.value=''; adicionar(f); };
+$('#inGal').onchange = e => { const f=[...e.target.files]; e.target.value=''; adicionar(f); };
+$('#grid').onclick = e => { const d=e.target.dataset.del; if (d){ fotos=fotos.filter(f=>f.id!==d); render(); } };
+$('#warn').onclick = e => { if (e.target.dataset.refazer!==undefined) $('#inCam').click(); };
+
+function render(){
+  $('#grid').innerHTML = fotos.map(f=>`<div class="ph"><img src="${f.thumb}" alt=""><button class="del" data-del="${f.id}" aria-label="Remover">×</button><div class="q ok">Pág. ${fotos.indexOf(f)+1}</div></div>`).join('');
+  $('#warn').innerHTML = recusadas.length ? `<div class="warnbox"><b>${recusadas.length===1?'1 página foi recusada</b> e não entrou':recusadas.length+' páginas foram recusadas</b> e não entraram'} no envio:
+    <div class="rej">${recusadas.map(r=>`<div class="rj"><img src="${r.thumb}" alt=""><div><b>${MOTIVOS[r.motivo][0]}</b><br>${MOTIVOS[r.motivo][1]}<div class="tec">${r.m.motivo==='resolucao'?`${r.m.lado}px`:`nitidez ${r.m.nitidez} · papel ${r.m.papel} · texto ${r.m.blocosTexto}/16 · reflexo ${r.m.centroQueimado}`}</div></div></div>`).join('')}</div>
+    <button class="btn pri sm" data-refazer>Digitalizar de novo</button></div>` : '';
+  $('#cnt').classList.toggle('hidden', !fotos.length);
+  $('#cnt').textContent = `${fotos.length} página(s) digitalizada(s) — vão num PDF só`;
+  validar();
+}
+function faltando(){
+  const p=[];
+  if (!$('#mNome').value.trim()) p.push('nome');
+  if (!$('#mPlaca').value.trim()) p.push('placa');
+  if (!$('#mData').value) p.push('data');
+  if (!fotos.length) p.push('pelo menos 1 página digitalizada');
+  return p;
+}
+function validar(){ const p=faltando(); $('#btnEnviar').disabled=p.length>0; $('#pend').textContent = p.length ? 'Falta: '+p.join(', ') : `Pronto para enviar ${fotos.length} página(s)`; }
+['#mNome','#mPlaca','#mData'].forEach(s=>$(s).addEventListener('input', validar));
+$('#mPlaca').addEventListener('input', e=>e.target.value=e.target.value.toUpperCase());
+
+$('#btnEnviar').onclick = async () => {
+  const btn=$('#btnEnviar'), bar=$('#bar'), fill=bar.querySelector('i');
+  btn.disabled=true; btn.innerHTML='<span class="spin"></span> Enviando…'; bar.classList.remove('hidden');
+  const nome=$('#mNome').value.trim(), placa=$('#mPlaca').value.trim().toUpperCase().replace(/[^A-Z0-9]/g,''), data=$('#mData').value;
+  lsSet('pxc_motorista',{nome,placa});
+  const id = ultima?.pendente || uid();
+  try{
+    for (let i=0;i<fotos.length;i++){
+      $('#pend').textContent=`Enviando página ${i+1} de ${fotos.length}…`; fill.style.width=`${Math.round(i/fotos.length*100)}%`;
+      await Store.salvarFoto(id, i, fotos[i].data);
+    }
+    // a operação é gravada por último: o painel só mostra quando todas as fotos já subiram
+    await Store.salvarOperacao({ id, nome, placa, data, qtdFotos:fotos.length, capa:fotos[0].thumb, criadoEm:Date.now(),
+      qualidade: fotos.map(f=>({nitidez:f.m.nitidez, papel:f.m.papel, lado:f.m.lado})) });
+    fill.style.width='100%';
+    ultima={ id, nome, placa, data, fotos: fotos.map(f=>f.data), pdf:null };
+    prepararPDF(ultima);
+    $('#resume').innerHTML = `<b>Nome:</b> ${esc(nome)}<br><b>Placa:</b> ${esc(placa)}<br><b>Data:</b> ${fmtData(data)}<br><b>Páginas:</b> ${fotos.length}`;
+    $('#formWrap').classList.add('hidden'); $('#footer').classList.add('hidden'); $('#doneWrap').classList.remove('hidden'); window.scrollTo(0,0);
+  }catch(e){
+    console.error(e); ultima={pendente:id};
+    toast('Falhou o envio (internet?). Toque em "Salvar e enviar" de novo — nada se perde.', 5000);
+    $('#pend').textContent='Envio não concluído. Tente de novo.';
+  }
+  btn.disabled=false; btn.textContent='Salvar e enviar'; bar.classList.add('hidden'); fill.style.width='0';
+};
+
+function textoWa(u){ return `Comprovantes de entrega\nNOME: ${u.nome}\nPLACA: ${u.placa}\nDATA: ${fmtData(u.data)}\nPÁGINAS: ${u.fotos.length}`; }
+const ehIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+// iPhone: deixar só "image/*" → o próprio iPhone entrega a foto já em JPEG.
+// (Se listar .heic, o iPhone manda o HEIC original e alguns navegadores não abrem.)
+// Outros aparelhos/computador: listar .heic para as fotos de iPhone aparecerem no seletor.
+if (!ehIOS){ $('#inGal').accept='image/*,.heic,.heif'; }
+/* O PDF é gerado ANTES do toque no botão: o iPhone só deixa compartilhar arquivo
+   se o compartilhamento começar no mesmo instante do toque. */
+async function prepararPDF(u){
+  const btn=$('#btnWa'); btn.disabled=true; btn.innerHTML='<span class="spin"></span> Preparando PDF…';
+  try{ const pdf=await gerarPDF(u.fotos, u); if (ultima===u) u.pdf=new File([pdf], nomePDF(u), {type:'application/pdf'}); }
+  catch(e){ console.error(e); toast('Não consegui gerar o PDF.'); }
+  if (ultima===u){ btn.disabled=false; btn.textContent='Mandar PDF no WhatsApp'; }
+}
+$('#btnWa').onclick = () => {
+  if (!ultima) return;
+  const txt=textoWa(ultima), f=ultima.pdf;
+  if (f && navigator.canShare && navigator.canShare({files:[f]})){
+    // no iPhone o WhatsApp descarta o arquivo se for junto com texto → manda só o PDF (nome, placa e data estão no nome e no cabeçalho)
+    navigator.share(ehIOS ? {files:[f]} : {files:[f], text:txt}).catch(e=>{ if (e.name!=='AbortError'){ console.warn(e); toast('Não abriu o compartilhamento. Toque de novo.'); } });
+    return;
+  }
+  // aparelho que não compartilha arquivos (ex.: computador): abre a conversa com o texto
+  window.location.href = `https://wa.me/${WHATSAPP_PORTOEX}?text=${encodeURIComponent(txt+'\n(PDF salvo no app da PortoEX)')}`;
+};
+$('#btnNova').onclick = () => { ultima=null; prepForm(); $('#doneWrap').classList.add('hidden'); $('#formWrap').classList.remove('hidden'); $('#footer').classList.remove('hidden'); window.scrollTo(0,0); };
+
+/* ============ painel ============ */
+let todas=[], aberta=null, fotosAbertas=[], vIdx=0, painelOn=false;
+
+function entrarPainel(){
+  Store.aoMudarAcesso(email=>{
+    const ok = email===ACESSO_OPERACAO;
+    $('#loginBox').classList.toggle('hidden', ok); $('#painelMain').classList.toggle('hidden', !ok); $('#btnSair').classList.toggle('hidden', !ok);
+    if (ok) iniciar();
+  });
+}
+$('#btnLogin').onclick = async () => { $('#lgErr').textContent=''; try{ await Store.entrar(ACESSO_OPERACAO, $('#lgPass').value); $('#lgPass').value=''; }catch(e){ $('#lgErr').textContent='Senha incorreta.'; } };
+$('#lgPass').addEventListener('keydown', e=>{ if(e.key==='Enter') $('#btnLogin').click(); });
+$('#btnSair').onclick = () => Store.sair().then(()=>location.reload());
+
+let ouvindo=false;
+function iniciar(){ if (ouvindo) return; ouvindo=true; Store.ouvir(l=>{ todas=l; renderPainel(); }); }
+function filtradas(){
+  const q=$('#fBusca').value.trim().toLowerCase(), de=$('#fDe').value, ate=$('#fAte').value;
+  return todas.filter(o => (!de||o.data>=de) && (!ate||o.data<=ate) && (!q || `${o.nome} ${o.placa}`.toLowerCase().includes(q)));
+}
+function renderPainel(){
+  const hoje=isoDia(new Date()), lst=filtradas();
+  const hojeOps=todas.filter(o=>o.data===hoje);
+  const k=[
+    ['Operações hoje', hojeOps.length],
+    ['Páginas hoje', hojeOps.reduce((s,o)=>s+o.qtdFotos,0)],
+    ['Motoristas hoje', new Set(hojeOps.map(o=>o.placa)).size],
+    ['Operações no filtro', lst.length],
+    ['Páginas no filtro', lst.reduce((s,o)=>s+o.qtdFotos,0)]
+  ];
+  $('#kpis').innerHTML = k.map(([l,v])=>`<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div></div>`).join('');
+  $('#tbody').innerHTML = lst.map(o=>`<tr class="click" data-id="${esc(o.id)}"><td><img class="th" src="${o.capa||''}" alt=""></td><td>${fmtData(o.data)}</td><td class="nm">${esc(o.nome)}</td><td>${esc(o.placa)}</td><td class="n">${o.qtdFotos}</td><td class="hide-m">${fmtDT(o.criadoEm)}</td></tr>`).join('');
+  $('#empty').classList.toggle('hidden', lst.length>0);
+}
+['#fBusca','#fDe','#fAte'].forEach(s=>$(s).addEventListener('input', renderPainel));
+$('#btnLimpar').onclick = () => { $('#fBusca').value=''; $('#fDe').value=''; $('#fAte').value=''; renderPainel(); };
+$('#tbody').onclick = async e => {
+  const tr=e.target.closest('tr'); if(!tr) return;
+  const o=todas.find(x=>x.id===tr.dataset.id); if(!o) return;
+  aberta=o; fotosAbertas=[];
+  $('#dNome').textContent=o.nome; $('#dMeta').textContent=`Placa ${o.placa} · ${fmtData(o.data)} · ${o.qtdFotos} página(s) · enviado ${fmtDT(o.criadoEm)}`;
+  $('#gal').innerHTML='<div style="color:var(--muted)">Carregando páginas…</div>'; $('#det').classList.remove('hidden');
+  try{
+    const f=await Store.fotos(o); if (aberta!==o) return; fotosAbertas=f;
+    $('#gal').innerHTML = f.map((d,i)=>`<a href="#" data-i="${i}"><img src="${d}" alt="Foto ${i+1}" loading="lazy"></a>`).join('') || '<div>Nenhuma foto encontrada.</div>';
+  }catch(err){ $('#gal').innerHTML='Erro ao carregar as fotos.'; }
+};
+const nomeArq = i => `${aberta.placa}_${aberta.data}_${i+1}.jpg`;
+$('#gal').onclick = e => { const a=e.target.closest('a'); if(!a) return; e.preventDefault(); vIdx=+a.dataset.i; mostrar(); };
+function mostrar(){ $('#vImg').src=fotosAbertas[vIdx]; $('#vDown').href=fotosAbertas[vIdx]; $('#vDown').download=nomeArq(vIdx); $('#viewer').classList.remove('hidden'); }
+$('#vPrev').onclick = () => { vIdx=(vIdx-1+fotosAbertas.length)%fotosAbertas.length; mostrar(); };
+$('#vNext').onclick = () => { vIdx=(vIdx+1)%fotosAbertas.length; mostrar(); };
+$('#vClose').onclick = () => $('#viewer').classList.add('hidden');
+$('#detX').onclick = () => { aberta=null; $('#det').classList.add('hidden'); };
+document.addEventListener('keydown', e=>{
+  if (!$('#viewer').classList.contains('hidden')){ if(e.key==='ArrowLeft') $('#vPrev').click(); if(e.key==='ArrowRight') $('#vNext').click(); if(e.key==='Escape') $('#vClose').click(); return; }
+  if (e.key==='Escape' && aberta) $('#detX').click();
+});
+$('#btnPdf').onclick = async () => {
+  if (!fotosAbertas.length) return;
+  const btn=$('#btnPdf'); btn.disabled=true; btn.textContent='Gerando…';
+  try{
+    const pdf=await gerarPDF(fotosAbertas, aberta);
+    const a=document.createElement('a'); a.href=URL.createObjectURL(pdf); a.download=nomePDF(aberta); a.click();
+  }catch(e){ console.error(e); toast('Não consegui gerar o PDF.'); }
+  btn.disabled=false; btn.textContent='Baixar PDF';
+};
+
+/* ============ rotas ============ */
+function rota(){
+  const p = location.hash==='#painel';
+  $('#viewMotorista').classList.toggle('hidden', p); $('#viewPainel').classList.toggle('hidden', !p);
+  if (p && !painelOn){ painelOn=true; entrarPainel(); }
+}
+window.addEventListener('hashchange', rota);
+(async()=>{
+  try{ await Store.init(); }catch(e){ toast('Sem conexão com o banco. Verifique a internet.', 5000); }
+  prepForm(); rota();
+})();
+}
+</script>
+</body>
+</html>
