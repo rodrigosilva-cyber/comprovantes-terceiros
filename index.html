@@ -220,7 +220,7 @@ td .nm{font-weight:600}
       <p>Agora mande o PDF no WhatsApp da PortoEX:</p>
       <div class="btns">
         <button class="btn wa" id="btnWa">Mandar PDF no WhatsApp</button>
-        <div class="small" id="waHint">Vai abrir o WhatsApp com o PDF. Escolha o contato <b>PortoEX</b> e envie.</div>
+        <div class="small" id="waHint">Vai abrir o WhatsApp com o PDF — nome, placa e data já vão no topo do comprovante. Escolha o contato <b>PortoEX</b> e envie.</div>
         <button class="btn sec" id="btnNova">Nova operação</button>
       </div>
     </section>
@@ -565,17 +565,28 @@ function realcar(cv){
 async function gerarPDF(paginas, info){
   if (!window.jspdf) await loadScript('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
   const doc=new window.jspdf.jsPDF({unit:'mm', format:'a4', compress:true});
-  for (let i=0;i<paginas.length;i++){
+  const n=paginas.length;
+  for (let i=0;i<n;i++){
     if (i) doc.addPage();
+    // ---- mensagem no topo da página (aparece na prévia do WhatsApp, em qualquer celular) ----
+    doc.setFillColor(11,11,60); doc.rect(0,0,210,9,'F');
+    doc.setTextColor(255); doc.setFont('helvetica','bold'); doc.setFontSize(10);
+    doc.text('PORTOEX · COMPROVANTES DE ENTREGA', 8, 6);
+    doc.setFont('helvetica','normal'); doc.text(`Página ${i+1} de ${n}`, 202, 6, {align:'right'});
+    doc.setTextColor(20); doc.setFontSize(15);
+    const linha=(rot,val,y)=>{ doc.setFont('helvetica','bold'); doc.text(rot, 10, y); doc.setFont('helvetica','normal'); doc.text(String(val), 36, y); };
+    linha('NOME:',  info.nome, 19);
+    linha('PLACA:', info.placa, 27);
+    linha('DATA:',  fmtData(info.data), 35);
+    doc.setDrawColor(255,100,40); doc.setLineWidth(.8); doc.line(10, 40, 200, 40);
+    // ---- comprovante logo abaixo ----
     const im=await carregar(await (await fetch(paginas[i])).blob());
-    const mw=194, mh=270, k=Math.min(mw/larg(im), mh/alt(im)), w=larg(im)*k, h=alt(im)*k;
-    doc.setFontSize(8); doc.setTextColor(90);
-    doc.text(`PortoEX · Comprovantes de entrega · ${info.nome} · Placa ${info.placa} · ${fmtData(info.data)} · pág. ${i+1}/${paginas.length}`, 8, 9);
-    doc.addImage(paginas[i], 'JPEG', (210-w)/2, 14, w, h, undefined, 'FAST');
+    const topo=44, mw=194, mh=297-topo-6, k=Math.min(mw/larg(im), mh/alt(im)), w=larg(im)*k, h=alt(im)*k;
+    doc.addImage(paginas[i], 'JPEG', (210-w)/2, topo, w, h, undefined, 'FAST');
   }
   return doc.output('blob');
 }
-const nomePDF = u => `Comprovantes_${u.placa}_${u.data}.pdf`;
+const nomePDF = u => `Comprovantes ${String(u.nome).normalize('NFC').replace(/[^\p{L}\p{N} ._-]/gu,'').trim().replace(/\s+/g,' ')} ${u.placa} ${fmtData(u.data).replace(/\//g,'-')}.pdf`;
 
 /* ============ tela do motorista ============ */
 let fotos=[]; // só fotos aprovadas: {id, data, thumb, m}
@@ -678,7 +689,7 @@ $('#btnEnviar').onclick = async () => {
   btn.disabled=false; btn.textContent='Salvar e enviar'; bar.classList.add('hidden'); fill.style.width='0';
 };
 
-function textoWa(u){ return `Comprovantes de entrega\nNOME: ${u.nome}\nPLACA: ${u.placa}\nDATA: ${fmtData(u.data)}\nPÁGINAS: ${u.fotos.length}`; }
+function textoWa(u){ return `*Comprovantes de entrega — PortoEX*\nNOME: ${u.nome}\nPLACA: ${u.placa}\nDATA: ${fmtData(u.data)}`; }
 const ehIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
 // iPhone: deixar só "image/*" → o próprio iPhone entrega a foto já em JPEG.
 // (Se listar .heic, o iPhone manda o HEIC original e alguns navegadores não abrem.)
@@ -696,7 +707,7 @@ $('#btnWa').onclick = () => {
   if (!ultima) return;
   const txt=textoWa(ultima), f=ultima.pdf;
   if (f && navigator.canShare && navigator.canShare({files:[f]})){
-    // no iPhone o WhatsApp descarta o arquivo se for junto com texto → manda só o PDF (nome, placa e data estão no nome e no cabeçalho)
+    // no iPhone o WhatsApp descarta o arquivo se for junto com texto → manda só o PDF; a mensagem (nome, placa, data) já está impressa no topo de cada página
     navigator.share(ehIOS ? {files:[f]} : {files:[f], text:txt}).catch(e=>{ if (e.name!=='AbortError'){ console.warn(e); toast('Não abriu o compartilhamento. Toque de novo.'); } });
     return;
   }
