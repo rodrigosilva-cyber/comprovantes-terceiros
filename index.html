@@ -39,7 +39,14 @@ html,body{margin:0;background:var(--bg);color:var(--text);font-family:Poppins,sy
 h1,h2,h3{font-family:Montserrat,Poppins,sans-serif;margin:0}
 button,input{font:inherit;color:inherit}
 .hidden{display:none!important}
-.top{background:var(--navy);color:#fff;padding:14px 18px;padding-top:calc(14px + env(safe-area-inset-top));display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:20}
+.topwrap{position:sticky;top:0;z-index:20}
+.top{background:var(--navy);color:#fff;padding:14px 18px 10px;padding-top:calc(14px + env(safe-area-inset-top));display:flex;align-items:center;gap:12px}
+.tabs{display:flex;background:var(--navy);padding:0 10px;gap:4px;border-bottom:1px solid #000}
+.tabs a{flex:1;text-align:center;color:#fff;opacity:.7;text-decoration:none;font-size:14.5px;font-weight:600;padding:11px 8px 12px;border-bottom:3px solid transparent;white-space:nowrap}
+.tabs a.on{opacity:1;border-bottom-color:var(--orange)}
+@media (min-width:700px){.tabs a{flex:0 0 auto;padding:11px 20px 12px}}
+tr.grp td{background:#eef0f6;font-weight:600;color:var(--navy);font-size:13px;padding:8px 12px}
+tr.grp td span{font-weight:400;color:var(--muted)}
 .logo{font-family:Montserrat,sans-serif;font-weight:800;letter-spacing:.06em;font-size:20px}
 .logo b{color:var(--orange)}
 .top .sub{font-size:12px;opacity:.75}
@@ -154,12 +161,21 @@ td .nm{font-weight:600}
 
 <div id="demoBar" class="demo hidden">Modo demonstração — nada é salvo de verdade (some ao recarregar). Configure o Firebase para usar.</div>
 
-<!-- ======================= MOTORISTA ======================= -->
-<div id="viewMotorista">
+<div class="topwrap">
   <header class="top">
-    <div><div class="logo">PORTO<b>EX</b></div><div class="sub">Comprovantes de entrega</div></div>
+    <div><div class="logo">PORTO<b>EX</b></div><div class="sub">Comprovantes de entrega · Terceiros</div></div>
     <div class="sp"></div>
+    <span id="userMail" class="hide-m" style="font-size:13px;opacity:.75"></span>
+    <button class="link hidden" id="btnSair">Sair</button>
   </header>
+  <nav class="tabs">
+    <a href="#" id="tabEnviar" class="on">📄 Enviar comprovantes</a>
+    <a href="#painel" id="tabArea">🔒 Área PortoEX</a>
+  </nav>
+</div>
+
+<!-- ======================= ENVIAR (terceiros, sem senha) ======================= -->
+<div id="viewMotorista">
 
   <main class="wrap" id="formWrap">
     <section class="card">
@@ -211,14 +227,8 @@ td .nm{font-weight:600}
   </main>
 </div>
 
-<!-- ======================= PAINEL ======================= -->
+<!-- ======================= ÁREA PORTOEX (com senha) ======================= -->
 <div id="viewPainel" class="hidden">
-  <header class="top">
-    <div><div class="logo">PORTO<b>EX</b></div><div class="sub">Painel · Comprovantes dos terceiros</div></div>
-    <div class="sp"></div>
-    <span id="userMail" class="hide-m" style="font-size:13px;opacity:.75"></span>
-    <button class="link hidden" id="btnSair">Sair</button>
-  </header>
 
   <div id="loginBox" class="login hidden">
     <h2 style="font-size:19px">Acesso da operação</h2>
@@ -700,14 +710,15 @@ let todas=[], aberta=null, fotosAbertas=[], vIdx=0, painelOn=false;
 
 function entrarPainel(){
   Store.aoMudarAcesso(email=>{
-    const ok = email===ACESSO_OPERACAO;
-    $('#loginBox').classList.toggle('hidden', ok); $('#painelMain').classList.toggle('hidden', !ok); $('#btnSair').classList.toggle('hidden', !ok);
+    const ok = email===ACESSO_OPERACAO; logadoOperacao=ok;
+    $('#loginBox').classList.toggle('hidden', ok); $('#painelMain').classList.toggle('hidden', !ok);
+    $('#btnSair').classList.toggle('hidden', !(ok && location.hash==='#painel')); $('#userMail').textContent = ok ? 'Área PortoEX' : '';
     if (ok) iniciar();
   });
 }
 $('#btnLogin').onclick = async () => { $('#lgErr').textContent=''; try{ await Store.entrar(ACESSO_OPERACAO, $('#lgPass').value); $('#lgPass').value=''; }catch(e){ $('#lgErr').textContent='Senha incorreta.'; } };
 $('#lgPass').addEventListener('keydown', e=>{ if(e.key==='Enter') $('#btnLogin').click(); });
-$('#btnSair').onclick = () => Store.sair().then(()=>location.reload());
+$('#btnSair').onclick = () => Store.sair().then(()=>{ location.hash=''; location.reload(); });
 
 let ouvindo=false;
 function iniciar(){ if (ouvindo) return; ouvindo=true; Store.ouvir(l=>{ todas=l; renderPainel(); }); }
@@ -726,7 +737,19 @@ function renderPainel(){
     ['Páginas no filtro', lst.reduce((s,o)=>s+o.qtdFotos,0)]
   ];
   $('#kpis').innerHTML = k.map(([l,v])=>`<div class="kpi"><div class="l">${l}</div><div class="v">${v}</div></div>`).join('');
-  $('#tbody').innerHTML = lst.map(o=>`<tr class="click" data-id="${esc(o.id)}"><td><img class="th" src="${o.capa||''}" alt=""></td><td>${fmtData(o.data)}</td><td class="nm">${esc(o.nome)}</td><td>${esc(o.placa)}</td><td class="n">${o.qtdFotos}</td><td class="hide-m">${fmtDT(o.criadoEm)}</td></tr>`).join('');
+  // agrupa por data da operação (mais recente primeiro), para achar fácil
+  const ord=[...lst].sort((a,b)=> (b.data||'').localeCompare(a.data||'') || b.criadoEm-a.criadoEm);
+  const dias=['Domingo','Segunda','Terça','Quarta','Quinta','Sexta','Sábado'];
+  let html='', atual=null;
+  for (const o of ord){
+    if (o.data!==atual){
+      atual=o.data; const n=ord.filter(x=>x.data===atual).length;
+      const [y,m,d]=(atual||'').split('-').map(Number), dia=atual?dias[new Date(y,m-1,d).getDay()]:'';
+      html+=`<tr class="grp"><td colspan="6">${dia} · ${fmtData(atual)} <span>· ${n} operação(ões)</span></td></tr>`;
+    }
+    html+=`<tr class="click" data-id="${esc(o.id)}"><td><img class="th" src="${o.capa||''}" alt=""></td><td>${fmtData(o.data)}</td><td class="nm">${esc(o.nome)}</td><td>${esc(o.placa)}</td><td class="n">${o.qtdFotos}</td><td class="hide-m">${fmtDT(o.criadoEm)}</td></tr>`;
+  }
+  $('#tbody').innerHTML = html;
   $('#empty').classList.toggle('hidden', lst.length>0);
 }
 ['#fBusca','#fDe','#fAte'].forEach(s=>$(s).addEventListener('input', renderPainel));
@@ -764,9 +787,13 @@ $('#btnPdf').onclick = async () => {
 };
 
 /* ============ rotas ============ */
+let logadoOperacao=false;
 function rota(){
   const p = location.hash==='#painel';
   $('#viewMotorista').classList.toggle('hidden', p); $('#viewPainel').classList.toggle('hidden', !p);
+  $('#tabEnviar').classList.toggle('on', !p); $('#tabArea').classList.toggle('on', p);
+  $('#btnSair').classList.toggle('hidden', !(p && logadoOperacao)); $('#userMail').classList.toggle('hidden', !p);
+  window.scrollTo(0,0);
   if (p && !painelOn){ painelOn=true; entrarPainel(); }
 }
 window.addEventListener('hashchange', rota);
